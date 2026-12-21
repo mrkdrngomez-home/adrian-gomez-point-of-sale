@@ -1,0 +1,1191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Sari-Sari / Mini Grocery POS System (PHP)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            50: '#f0fdf4',
+                            100: '#dcfce7',
+                            500: '#22c55e',
+                            600: '#16a34a',
+                            700: '#15803d',
+                            800: '#166534',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap');
+        body { font-family: 'Inter', sans-serif; -webkit-tap-highlight-color: transparent; }
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+        
+        /* Custom scrollbar */
+        ::-webkit-scrollbar { width: 4px; height: 4px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        
+        /* Thermal Receipt Simulation */
+        .thermal-receipt {
+            background: #fff;
+            background-image: radial-gradient(#e2e8f0 1px, transparent 0);
+            background-size: 8px 8px;
+            box-shadow: 0 4px 15px -3px rgba(0, 0, 0, 0.1);
+        }
+        .receipt-edge {
+            position: relative;
+        }
+        .receipt-edge::after {
+            content: "";
+            position: absolute;
+            bottom: -8px;
+            left: 0;
+            right: 0;
+            height: 8px;
+            background: linear-gradient(-45deg, transparent 4px, #fff 0), linear-gradient(45deg, transparent 4px, #fff 0);
+            background-repeat: repeat-x;
+            background-size: 8px 8px;
+        }
+
+        @media print {
+            body * { visibility: hidden; }
+            #receipt-modal, #receipt-modal * { visibility: visible; }
+            #receipt-modal { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: white !important; }
+            .no-print { display: none !important; }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 h-screen overflow-hidden flex flex-col antialiased" onclick="hideSearchDropdown(event)">
+
+    <!-- Top Navigation Bar -->
+    <header class="bg-brand-700 text-white shadow-md flex-none z-30">
+        <div class="max-w-7xl mx-auto px-3 py-2.5 flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+                <div class="bg-white text-brand-700 p-1.5 rounded-lg font-bold shadow-sm">
+                    <i data-lucide="shopping-bag" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-base leading-tight">Tindahan POS</h1>
+                    <p class="text-xs text-brand-100">Mini Grocery & Sari-Sari System</p>
+                </div>
+            </div>
+
+            <!-- Role Guard Toggle & Vault Quick Glance -->
+            <div class="flex items-center space-x-2">
+                <div class="hidden sm:flex items-center bg-brand-800/60 px-3 py-1 rounded-full border border-brand-600 text-xs text-brand-100">
+                    <i data-lucide="vault" class="w-3.5 h-3.5 mr-1 text-yellow-300"></i>
+                    <span>Vault: <strong class="text-white font-mono" id="nav-vault-display">₱1,000.00</strong></span>
+                </div>
+
+                <div class="bg-brand-800 p-0.5 rounded-lg flex items-center text-xs">
+                    <button onclick="setRole('cashier')" id="role-btn-cashier" class="px-2.5 py-1 rounded-md font-medium transition-all bg-white text-brand-800 shadow-sm">
+                        Cashier
+                    </button>
+                    <button onclick="setRole('manager')" id="role-btn-manager" class="px-2.5 py-1 rounded-md font-medium text-brand-200 hover:text-white transition-all">
+                        Manager
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Mobile Navigation Tabs -->
+        <nav class="flex border-t border-brand-600/50 bg-brand-800 text-xs overflow-x-auto">
+            <button onclick="switchTab('pos')" id="tab-pos" class="flex-1 py-2 px-2 text-center font-medium border-b-2 border-white text-white flex justify-center items-center gap-1.5 whitespace-nowrap">
+                <i data-lucide="calculator" class="w-4 h-4"></i> Checkout
+            </button>
+            <button onclick="switchTab('products')" id="tab-products" class="flex-1 py-2 px-2 text-center font-medium border-b-2 border-transparent text-brand-200 hover:text-white flex justify-center items-center gap-1.5 whitespace-nowrap">
+                <i data-lucide="package" class="w-4 h-4"></i> Products
+            </button>
+            <button onclick="switchTab('inventory')" id="tab-inventory" class="flex-1 py-2 px-2 text-center font-medium border-b-2 border-transparent text-brand-200 hover:text-white flex justify-center items-center gap-1.5 whitespace-nowrap">
+                <i data-lucide="boxes" class="w-4 h-4"></i> Inventory
+                <span id="nav-low-stock-badge" class="hidden bg-amber-400 text-slate-900 text-[10px] font-bold px-1.5 py-0.2 rounded-full">0</span>
+            </button>
+            <button onclick="switchTab('vault')" id="tab-vault" class="flex-1 py-2 px-2 text-center font-medium border-b-2 border-transparent text-brand-200 hover:text-white flex justify-center items-center gap-1.5 whitespace-nowrap">
+                <i data-lucide="landmark" class="w-4 h-4"></i> Cash Vault
+            </button>
+        </nav>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="flex-1 overflow-hidden relative max-w-7xl w-full mx-auto">
+        
+        <!-- ================= TAB 1: POS / CHECKOUT ================= -->
+        <section id="sec-pos" class="h-full flex flex-col md:flex-row gap-2 p-2 sm:p-3 overflow-hidden">
+            
+            <!-- Left Panel: Barcode Scanner & Product Catalog -->
+            <div class="flex-1 flex flex-col bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                <!-- Barcode Search / Scan Bar with Autocomplete Dropdown -->
+                <div class="p-3 border-b border-slate-100 bg-slate-50/80 space-y-2 relative z-20">
+                    <form onsubmit="handleBarcodeSubmit(event)" class="flex gap-2">
+                        <div class="relative flex-1">
+                            <i data-lucide="scan-barcode" class="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                            <input type="text" id="barcode-input" placeholder="Type barcode (e.g. 1602) or item name..." 
+                                   oninput="handleSearchInput(this.value)"
+                                   onfocus="handleSearchInput(this.value)"
+                                   onkeydown="handleKeyNavigation(event)"
+                                   autocomplete="off"
+                                   class="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-all" autofocus>
+
+                            <!-- Live Autocomplete Dropdown Preview -->
+                            <div id="search-dropdown" class="hidden absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden max-h-64 overflow-y-auto z-50 divide-y divide-slate-100">
+                                <!-- Populated dynamically -->
+                            </div>
+                        </div>
+                        <button type="submit" class="bg-brand-600 hover:bg-brand-700 text-white px-4 py-2.5 rounded-lg text-sm font-semibold flex items-center gap-1 shadow-sm transition-all active:scale-95">
+                            <i data-lucide="plus" class="w-4 h-4"></i> Add
+                        </button>
+                    </form>
+                    
+                    <!-- Category Quick Filters -->
+                    <div class="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs">
+                        <button onclick="filterCatalog('all', event)" class="cat-btn active bg-slate-800 text-white px-3 py-1 rounded-full whitespace-nowrap font-medium">All Items</button>
+                        <button onclick="filterCatalog('Canned', event)" class="cat-btn bg-slate-100 text-slate-600 hover:bg-slate-200 px-3 py-1 rounded-full whitespace-nowrap font-medium">Canned Goods</button>
+                        <button onclick="filterCatalog('Noodles', event)" class="cat-btn bg-slate-100 text-slate-600 hover:bg-slate-200 px-3 py-1 rounded-full whitespace-nowrap font-medium">Noodles</button>
+                        <button onclick="filterCatalog('Beverage', event)" class="cat-btn bg-slate-100 text-slate-600 hover:bg-slate-200 px-3 py-1 rounded-full whitespace-nowrap font-medium">Beverages</button>
+                        <button onclick="filterCatalog('Snacks', event)" class="cat-btn bg-slate-100 text-slate-600 hover:bg-slate-200 px-3 py-1 rounded-full whitespace-nowrap font-medium">Snacks</button>
+                    </div>
+                </div>
+
+                <!-- Product Quick-Select Grid -->
+                <div class="flex-1 overflow-y-auto p-3 z-10">
+                    <div id="product-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                        <!-- Rendered dynamically -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Panel: Cart & Payment Calculator -->
+            <div class="w-full md:w-96 flex flex-col bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                <!-- Cart Header -->
+                <div class="px-4 py-3 bg-slate-800 text-white flex justify-between items-center">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="shopping-cart" class="w-4 h-4 text-brand-500"></i>
+                        <h2 class="font-bold text-sm">Customer Bill</h2>
+                    </div>
+                    <span id="cart-count-badge" class="bg-brand-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">0 items</span>
+                </div>
+
+                <!-- Cart Items List -->
+                <div id="cart-items-container" class="flex-1 overflow-y-auto p-3 divide-y divide-slate-100 min-h-[160px]">
+                    <div id="empty-cart-msg" class="h-full flex flex-col items-center justify-center text-slate-400 py-8">
+                        <i data-lucide="shopping-bag" class="w-12 h-12 stroke-[1.5] mb-2 opacity-40"></i>
+                        <p class="text-sm font-medium">Cart is empty</p>
+                        <p class="text-xs text-slate-400">Scan barcode or tap products to add</p>
+                    </div>
+                </div>
+
+                <!-- Payment Computation Panel -->
+                <div class="p-3 bg-slate-50 border-t border-slate-200 space-y-3">
+                    <!-- Bill Summary -->
+                    <div class="space-y-1 text-sm">
+                        <div class="flex justify-between text-slate-600">
+                            <span>Subtotal:</span>
+                            <span id="cart-subtotal" class="font-mono">₱0.00</span>
+                        </div>
+                        <div class="flex justify-between font-bold text-slate-900 text-lg pt-1 border-t border-slate-200">
+                            <span>TOTAL BILL:</span>
+                            <span id="cart-total" class="font-mono text-brand-700 text-xl">₱0.00</span>
+                        </div>
+                    </div>
+
+                    <!-- Tendered Money Entry -->
+                    <div class="space-y-1.5">
+                        <label class="block text-xs font-semibold text-slate-600 uppercase tracking-wider">Cash Tendered (Bayad)</label>
+                        <div class="relative">
+                            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 font-bold font-mono">₱</span>
+                            <input type="number" id="tendered-input" step="0.25" placeholder="0.00" oninput="calculateChange()"
+                                   class="w-full pl-8 pr-3 py-2 bg-white border border-slate-300 rounded-lg text-lg font-mono font-bold text-slate-800 focus:ring-2 focus:ring-brand-500 focus:outline-none">
+                        </div>
+
+                        <!-- Quick Cash Shortcut Buttons (Philippine Bills) -->
+                        <div class="grid grid-cols-4 gap-1 pt-1">
+                            <button onclick="setTendered(20)" class="bg-white hover:bg-slate-200 border border-slate-300 rounded py-1 text-xs font-mono font-semibold text-slate-700">₱20</button>
+                            <button onclick="setTendered(50)" class="bg-white hover:bg-slate-200 border border-slate-300 rounded py-1 text-xs font-mono font-semibold text-slate-700">₱50</button>
+                            <button onclick="setTendered(100)" class="bg-white hover:bg-slate-200 border border-slate-300 rounded py-1 text-xs font-mono font-semibold text-slate-700">₱100</button>
+                            <button onclick="setTendered(500)" class="bg-white hover:bg-slate-200 border border-slate-300 rounded py-1 text-xs font-mono font-semibold text-slate-700">₱500</button>
+                        </div>
+                    </div>
+
+                    <!-- Change Display Box -->
+                    <div class="bg-emerald-50 border border-emerald-200 p-2.5 rounded-lg flex justify-between items-center">
+                        <span class="text-xs font-bold text-emerald-800 uppercase">Exact Change (Sukli):</span>
+                        <span id="change-display" class="font-mono font-bold text-lg text-emerald-700">₱0.00</span>
+                    </div>
+
+                    <!-- Checkout Button -->
+                    <button onclick="completeTransaction()" id="checkout-btn" disabled
+                            class="w-full bg-brand-600 hover:bg-brand-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold py-3 rounded-lg shadow-md transition-all flex items-center justify-center gap-2 text-sm uppercase tracking-wide">
+                        <i data-lucide="check-circle-2" class="w-5 h-5"></i> Complete Order & Receipt
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= TAB 2: PRODUCTS & PRICE MANAGEMENT ================= -->
+        <section id="sec-products" class="h-full flex flex-col p-3 overflow-hidden hidden">
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 flex-1 flex flex-col overflow-hidden">
+                <!-- Header Actions -->
+                <div class="p-3 sm:p-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                    <div>
+                        <h2 class="font-bold text-slate-800 text-lg flex items-center gap-2">
+                            <i data-lucide="barcode" class="w-5 h-5 text-brand-600"></i> Product Catalog & Price Management
+                        </h2>
+                        <p class="text-xs text-slate-500">Encode new barcodes or alter product prices (Manager privilege required)</p>
+                    </div>
+
+                    <button onclick="openProductModal()" id="btn-add-product" class="bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold px-3.5 py-2 rounded-lg flex items-center gap-1.5 shadow-sm transition-all hidden">
+                        <i data-lucide="plus-circle" class="w-4 h-4"></i> Add New Product
+                    </button>
+                </div>
+
+                <!-- Products Table -->
+                <div class="flex-1 overflow-auto">
+                    <table class="w-full text-left text-sm">
+                        <thead class="bg-slate-100 text-slate-600 uppercase text-[11px] font-semibold sticky top-0 z-10">
+                            <tr>
+                                <th class="p-3">Barcode</th>
+                                <th class="p-3">Item Name</th>
+                                <th class="p-3">Category</th>
+                                <th class="p-3 text-right">Stock</th>
+                                <th class="p-3 text-right">Price (PHP)</th>
+                                <th class="p-3 text-center">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="products-table-body" class="divide-y divide-slate-100 font-mono text-xs">
+                            <!-- Populated dynamically -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= TAB 3: INVENTORY MANAGEMENT ================= -->
+        <section id="sec-inventory" class="h-full flex flex-col p-3 overflow-hidden hidden space-y-3">
+            <!-- Inventory Overview Cards -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-none">
+                <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+                    <p class="text-[11px] font-semibold text-slate-500 uppercase">Total SKUs</p>
+                    <h3 id="inv-total-skus" class="text-xl font-bold font-mono text-slate-800 mt-1">0</h3>
+                </div>
+                <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+                    <p class="text-[11px] font-semibold text-slate-500 uppercase">Total Stock Units</p>
+                    <h3 id="inv-total-units" class="text-xl font-bold font-mono text-brand-700 mt-1">0</h3>
+                </div>
+                <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+                    <p class="text-[11px] font-semibold text-slate-500 uppercase">Low / Out of Stock</p>
+                    <h3 id="inv-low-stock" class="text-xl font-bold font-mono text-amber-600 mt-1">0</h3>
+                </div>
+                <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+                    <p class="text-[11px] font-semibold text-slate-500 uppercase">Inventory Value</p>
+                    <h3 id="inv-total-value" class="text-xl font-bold font-mono text-blue-700 mt-1">₱0.00</h3>
+                </div>
+            </div>
+
+            <!-- Inventory Table & Controls -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 flex-1 flex flex-col overflow-hidden">
+                <div class="p-3 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                    <span class="font-bold text-sm text-slate-700 flex items-center gap-2">
+                        <i data-lucide="boxes" class="w-4 h-4 text-brand-600"></i> Stock Levels & Restocking
+                    </span>
+                    <div class="flex items-center gap-2 text-xs">
+                        <button onclick="filterInventory('all', event)" class="inv-filter-btn bg-slate-800 text-white px-2.5 py-1 rounded-full font-medium">All</button>
+                        <button onclick="filterInventory('low', event)" class="inv-filter-btn bg-slate-100 text-slate-600 hover:bg-slate-200 px-2.5 py-1 rounded-full font-medium">Low Stock</button>
+                        <button onclick="filterInventory('out', event)" class="inv-filter-btn bg-slate-100 text-slate-600 hover:bg-slate-200 px-2.5 py-1 rounded-full font-medium">Out of Stock</button>
+                    </div>
+                </div>
+                <div class="flex-1 overflow-auto">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-100 text-slate-600 uppercase text-[10px] font-semibold sticky top-0 z-10">
+                            <tr>
+                                <th class="p-3">Barcode</th>
+                                <th class="p-3">Product Name</th>
+                                <th class="p-3 text-center">Status</th>
+                                <th class="p-3 text-right">Current Stock</th>
+                                <th class="p-3 text-right">Stock Value</th>
+                                <th class="p-3 text-center">Restock / Adjust</th>
+                            </tr>
+                        </thead>
+                        <tbody id="inventory-table-body" class="divide-y divide-slate-100 font-mono">
+                            <!-- Populated dynamically -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= TAB 4: CASH VAULT & HISTORICAL AUDIT ================= -->
+        <section id="sec-vault" class="h-full flex flex-col p-3 overflow-hidden hidden space-y-3">
+            <!-- Vault Overview Cards -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-none">
+                <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+                    <div>
+                        <p class="text-xs font-semibold text-slate-500 uppercase">Cash Vault Balance</p>
+                        <h3 id="vault-card-balance" class="text-2xl font-bold font-mono text-emerald-700 mt-1">₱1,000.00</h3>
+                        <p class="text-[10px] text-slate-400 mt-0.5">Includes cash float + sales</p>
+                    </div>
+                    <div class="bg-emerald-100 text-emerald-700 p-3 rounded-xl">
+                        <i data-lucide="vault" class="w-6 h-6"></i>
+                    </div>
+                </div>
+
+                <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+                    <div>
+                        <p class="text-xs font-semibold text-slate-500 uppercase">Today's Total Sales</p>
+                        <h3 id="vault-card-sales" class="text-2xl font-bold font-mono text-slate-800 mt-1">₱0.00</h3>
+                        <p id="vault-card-count" class="text-[10px] text-slate-400 mt-0.5">0 transactions completed</p>
+                    </div>
+                    <div class="bg-blue-100 text-blue-700 p-3 rounded-xl">
+                        <i data-lucide="trending-up" class="w-6 h-6"></i>
+                    </div>
+                </div>
+
+                <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
+                    <p class="text-xs font-semibold text-slate-500 uppercase">Adjust Cash Register Float</p>
+                    <div class="flex gap-2 mt-2">
+                        <input type="number" id="vault-adjust-input" placeholder="Amount (₱)" class="w-full border border-slate-300 rounded px-2.5 py-1 text-xs font-mono">
+                        <button onclick="adjustVaultFloat()" class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold px-3 py-1 rounded transition-all whitespace-nowrap">Set Float</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Transaction History Log -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 flex-1 flex flex-col overflow-hidden">
+                <div class="p-3 bg-slate-50 border-b border-slate-200 font-bold text-sm text-slate-700 flex items-center justify-between">
+                    <span class="flex items-center gap-2"><i data-lucide="history" class="w-4 h-4 text-brand-600"></i> Cash Register Audit Trail</span>
+                    <span class="text-xs font-normal text-slate-500">Auto-recorded into local storage</span>
+                </div>
+                <div class="flex-1 overflow-auto p-3">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-100 text-slate-600 uppercase text-[10px] font-semibold sticky top-0">
+                            <tr>
+                                <th class="p-2">Time</th>
+                                <th class="p-2">Type / Receipt ID</th>
+                                <th class="p-2 text-right">Bill Total</th>
+                                <th class="p-2 text-right">Cash Tendered</th>
+                                <th class="p-2 text-right">Change</th>
+                                <th class="p-2 text-right">Vault Balance</th>
+                            </tr>
+                        </thead>
+                        <tbody id="vault-history-body" class="divide-y divide-slate-100 font-mono">
+                            <!-- Populated dynamically -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ================= MODAL: RECEIPT MODAL ================= -->
+    <div id="receipt-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-3 hidden">
+        <div class="bg-white w-full max-w-xs rounded-lg overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+            <!-- Thermal Receipt Body -->
+            <div class="p-5 font-mono text-xs text-slate-800 overflow-y-auto thermal-receipt receipt-edge space-y-3">
+                <div class="text-center space-y-1">
+                    <h2 class="font-bold text-base tracking-wider uppercase text-slate-900">MINI GROCERY STORE</h2>
+                    <p class="text-[10px] text-slate-500">Poblacion, Philippines</p>
+                    <p class="text-[10px] text-slate-500">TIN: 458-921-003-000</p>
+                    <p class="text-[10px] text-slate-400" id="receipt-date">--</p>
+                </div>
+
+                <div class="border-b border-dashed border-slate-300 my-2"></div>
+
+                <!-- Items list -->
+                <div id="receipt-items-list" class="space-y-1">
+                    <!-- Populated dynamically -->
+                </div>
+
+                <div class="border-b border-dashed border-slate-300 my-2"></div>
+
+                <!-- Receipt Calculations -->
+                <div class="space-y-1">
+                    <div class="flex justify-between font-bold text-sm">
+                        <span>TOTAL:</span>
+                        <span id="receipt-total">₱0.00</span>
+                    </div>
+                    <div class="flex justify-between text-[11px] text-slate-600">
+                        <span>CASH TENDERED:</span>
+                        <span id="receipt-tendered">₱0.00</span>
+                    </div>
+                    <div class="flex justify-between text-[11px] text-slate-600">
+                        <span>CHANGE DUE:</span>
+                        <span id="receipt-change">₱0.00</span>
+                    </div>
+                </div>
+
+                <div class="border-b border-dashed border-slate-300 my-2"></div>
+
+                <div class="text-center text-[10px] text-slate-500 space-y-0.5">
+                    <p>Salamat sa pagtangkilik!</p>
+                    <p>Please come again.</p>
+                </div>
+            </div>
+
+            <!-- Modal Action Buttons -->
+            <div class="p-3 bg-slate-100 flex gap-2 border-t border-slate-200 no-print">
+                <button onclick="window.print()" class="flex-1 bg-slate-800 hover:bg-slate-900 text-white font-semibold py-2 rounded text-xs flex items-center justify-center gap-1">
+                    <i data-lucide="printer" class="w-3.5 h-3.5"></i> Print
+                </button>
+                <button onclick="closeReceiptModal()" class="flex-1 bg-brand-600 hover:bg-brand-700 text-white font-semibold py-2 rounded text-xs">
+                    Next Transaction
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= MODAL: ADD / EDIT PRODUCT ================= -->
+    <div id="product-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-3 hidden">
+        <div class="bg-white w-full max-w-sm rounded-xl shadow-2xl overflow-hidden">
+            <div class="p-4 bg-slate-800 text-white flex justify-between items-center">
+                <h3 class="font-bold text-sm" id="modal-product-title">Add / Edit Product</h3>
+                <button onclick="closeProductModal()" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            
+            <form onsubmit="saveProductForm(event)" class="p-4 space-y-3 text-xs">
+                <div>
+                    <label class="block font-semibold text-slate-600 mb-1">Barcode ID</label>
+                    <input type="text" id="form-barcode" required placeholder="e.g. 480001602100" class="w-full border border-slate-300 rounded p-2 font-mono">
+                </div>
+                <div>
+                    <label class="block font-semibold text-slate-600 mb-1">Product Name</label>
+                    <input type="text" id="form-name" required placeholder="e.g. Lucky Me Instant Noodles" class="w-full border border-slate-300 rounded p-2">
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block font-semibold text-slate-600 mb-1">Category</label>
+                        <select id="form-category" class="w-full border border-slate-300 rounded p-2 bg-white">
+                            <option value="Canned">Canned Goods</option>
+                            <option value="Noodles">Noodles</option>
+                            <option value="Beverage">Beverages</option>
+                            <option value="Snacks">Snacks</option>
+                            <option value="General">General</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-600 mb-1">Price (₱ PHP)</label>
+                        <input type="number" step="0.25" id="form-price" required placeholder="15.00" class="w-full border border-slate-300 rounded p-2 font-mono">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block font-semibold text-slate-600 mb-1">Initial Stock Qty</label>
+                        <input type="number" id="form-stock" min="0" required placeholder="20" class="w-full border border-slate-300 rounded p-2 font-mono">
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-600 mb-1">Low Stock Alert</label>
+                        <input type="number" id="form-low-stock" min="0" value="5" required class="w-full border border-slate-300 rounded p-2 font-mono">
+                    </div>
+                </div>
+
+                <div class="pt-2 flex justify-end gap-2">
+                    <button type="button" onclick="closeProductModal()" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded font-semibold">Cancel</button>
+                    <button type="submit" class="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded font-semibold">Save Product</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Application JavaScript Logic -->
+    <script>
+        // Default Sample Database in Philippine Pesos (PHP)
+        let products = [
+            { barcode: "480001601", name: "Lucky Me Pancit Canton", price: 15.00, category: "Noodles", stock: 25, lowStock: 5 },
+            { barcode: "480001602", name: "Century Tuna Flakes 180g", price: 38.50, category: "Canned", stock: 12, lowStock: 5 },
+            { barcode: "480001603", name: "San Mig Coffee 3in1", price: 9.00, category: "Beverage", stock: 40, lowStock: 10 },
+            { barcode: "480001604", name: "Piattos Cheese 85g", price: 36.00, category: "Snacks", stock: 4, lowStock: 5 },
+            { barcode: "480001605", name: "Coca-Cola 1.5L", price: 72.00, category: "Beverage", stock: 8, lowStock: 3 },
+            { barcode: "480001606", name: "Argentina Corned Beef", price: 42.00, category: "Canned", stock: 15, lowStock: 5 },
+            { barcode: "480001607", name: "Datu Puti Vinegar 350ml", price: 18.00, category: "General", stock: 10, lowStock: 4 },
+            { barcode: "480001608", name: "Bear Brand Powdered Milk", price: 16.50, category: "Beverage", stock: 0, lowStock: 5 }
+        ];
+
+        let cart = [];
+        let vaultBalance = 1000.00;
+        let totalSalesToday = 0.00;
+        let transactionCount = 0;
+        let auditHistory = [];
+        let currentRole = 'cashier';
+        let currentCategoryFilter = 'all';
+        let currentInvFilter = 'all';
+        let highlightedIndex = -1;
+
+        function loadState() {
+            const savedProducts = localStorage.getItem('tindahan_products');
+            if (savedProducts) {
+                const parsed = JSON.parse(savedProducts);
+                // Ensure older saved products have default stock values
+                products = parsed.map(p => ({
+                    ...p,
+                    stock: typeof p.stock === 'number' ? p.stock : 20,
+                    lowStock: typeof p.lowStock === 'number' ? p.lowStock : 5
+                }));
+            }
+
+            const savedVault = localStorage.getItem('tindahan_vault');
+            if (savedVault) vaultBalance = parseFloat(savedVault);
+
+            const savedHistory = localStorage.getItem('tindahan_history');
+            if (savedHistory) auditHistory = JSON.parse(savedHistory);
+
+            updateVaultUI();
+        }
+
+        function saveState() {
+            localStorage.setItem('tindahan_products', JSON.stringify(products));
+            localStorage.setItem('tindahan_vault', vaultBalance.toString());
+            localStorage.setItem('tindahan_history', JSON.stringify(auditHistory));
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            loadState();
+            renderProductGrid();
+            renderProductsTable();
+            renderInventoryTable();
+            renderCart();
+            renderAuditTrail();
+            if (window.lucide) lucide.createIcons();
+        });
+
+        // Live Search & Autocomplete
+        function handleSearchInput(query) {
+            const dropdown = document.getElementById('search-dropdown');
+            const cleanQuery = query.trim().toLowerCase();
+
+            if (!cleanQuery) {
+                dropdown.classList.add('hidden');
+                dropdown.innerHTML = '';
+                highlightedIndex = -1;
+                return;
+            }
+
+            const matches = products.filter(p => 
+                p.barcode.toLowerCase().includes(cleanQuery) || 
+                p.name.toLowerCase().includes(cleanQuery)
+            );
+
+            if (matches.length === 0) {
+                dropdown.innerHTML = `
+                    <div class="p-3 text-center text-xs text-slate-400">
+                        No product matches "${query}"
+                    </div>`;
+                dropdown.classList.remove('hidden');
+                highlightedIndex = -1;
+                return;
+            }
+
+            dropdown.innerHTML = matches.map((p, idx) => {
+                const highlightedBarcode = highlightMatch(p.barcode, cleanQuery);
+                const highlightedName = highlightMatch(p.name, cleanQuery);
+                const outOfStock = p.stock <= 0;
+
+                return `
+                    <div onclick="${outOfStock ? '' : `selectSearchMatch('${p.barcode}')`}" 
+                         data-index="${idx}"
+                         data-barcode="${p.barcode}"
+                         class="search-item p-2.5 ${outOfStock ? 'opacity-50 cursor-not-allowed bg-slate-50' : 'hover:bg-brand-50 cursor-pointer'} flex items-center justify-between transition-colors text-xs">
+                        <div class="flex flex-col min-w-0 pr-2">
+                            <span class="font-semibold text-slate-800 truncate">${highlightedName}</span>
+                            <span class="text-[10px] text-slate-400 font-mono">Barcode: #${highlightedBarcode} • Stock: ${p.stock}</span>
+                        </div>
+                        <div class="flex items-center gap-2 flex-none">
+                            <span class="font-bold font-mono text-brand-700">₱${p.price.toFixed(2)}</span>
+                            ${outOfStock 
+                                ? `<span class="bg-rose-100 text-rose-700 text-[10px] font-bold px-2 py-1 rounded">Out</span>`
+                                : `<span class="bg-brand-600 text-white text-[10px] font-bold px-2 py-1 rounded shadow-sm">+ Add</span>`
+                            }
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            dropdown.classList.remove('hidden');
+            highlightedIndex = -1;
+        }
+
+        function highlightMatch(text, query) {
+            const lower = text.toLowerCase();
+            const idx = lower.indexOf(query);
+            if (idx === -1) return text;
+            return text.substring(0, idx) + 
+                   `<mark class="bg-yellow-200 text-slate-900 rounded-sm px-0.5">${text.substring(idx, idx + query.length)}</mark>` + 
+                   text.substring(idx + query.length);
+        }
+
+        function selectSearchMatch(barcode) {
+            addToCart(barcode);
+            const input = document.getElementById('barcode-input');
+            input.value = '';
+            hideSearchDropdown();
+            input.focus();
+        }
+
+        function hideSearchDropdown(e) {
+            const dropdown = document.getElementById('search-dropdown');
+            if (e && e.target && e.target.closest('#barcode-input')) return;
+            dropdown.classList.add('hidden');
+            highlightedIndex = -1;
+        }
+
+        function handleKeyNavigation(e) {
+            const dropdown = document.getElementById('search-dropdown');
+            const items = dropdown.querySelectorAll('.search-item');
+
+            if (dropdown.classList.contains('hidden') || items.length === 0) return;
+
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                highlightedIndex = (highlightedIndex + 1) % items.length;
+                updateHighlightedItem(items);
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                highlightedIndex = (highlightedIndex - 1 + items.length) % items.length;
+                updateHighlightedItem(items);
+            } else if (e.key === 'Enter') {
+                if (highlightedIndex >= 0 && items[highlightedIndex]) {
+                    e.preventDefault();
+                    const barcode = items[highlightedIndex].getAttribute('data-barcode');
+                    selectSearchMatch(barcode);
+                }
+            } else if (e.key === 'Escape') {
+                hideSearchDropdown();
+            }
+        }
+
+        function updateHighlightedItem(items) {
+            items.forEach((item, idx) => {
+                if (idx === highlightedIndex) {
+                    item.classList.add('bg-brand-100');
+                    item.scrollIntoView({ block: 'nearest' });
+                } else {
+                    item.classList.remove('bg-brand-100');
+                }
+            });
+        }
+
+        function handleBarcodeSubmit(e) {
+            e.preventDefault();
+            const input = document.getElementById('barcode-input');
+            const query = input.value.trim().toLowerCase();
+            if (!query) return;
+
+            const match = products.find(p => 
+                p.barcode === query || 
+                p.barcode.toLowerCase().includes(query) || 
+                p.name.toLowerCase().includes(query)
+            );
+
+            if (match) {
+                addToCart(match.barcode);
+                input.value = '';
+                hideSearchDropdown();
+            } else {
+                alert(`Product matching "${query}" not found!`);
+            }
+        }
+
+        function switchTab(tab) {
+            ['pos', 'products', 'inventory', 'vault'].forEach(t => {
+                document.getElementById(`sec-${t}`).classList.add('hidden');
+                document.getElementById(`tab-${t}`).className = "flex-1 py-2 px-2 text-center font-medium border-b-2 border-transparent text-brand-200 hover:text-white flex justify-center items-center gap-1.5 whitespace-nowrap";
+            });
+
+            document.getElementById(`sec-${tab}`).classList.remove('hidden');
+            document.getElementById(`tab-${tab}`).className = "flex-1 py-2 px-2 text-center font-medium border-b-2 border-white text-white flex justify-center items-center gap-1.5 whitespace-nowrap";
+
+            if (tab === 'inventory') renderInventoryTable();
+        }
+
+        function setRole(role) {
+            currentRole = role;
+            const btnCashier = document.getElementById('role-btn-cashier');
+            const btnManager = document.getElementById('role-btn-manager');
+
+            if (role === 'cashier') {
+                btnCashier.className = "px-2.5 py-1 rounded-md font-medium transition-all bg-white text-brand-800 shadow-sm";
+                btnManager.className = "px-2.5 py-1 rounded-md font-medium text-brand-200 hover:text-white transition-all";
+                document.getElementById('btn-add-product').classList.add('hidden');
+            } else {
+                btnManager.className = "px-2.5 py-1 rounded-md font-medium transition-all bg-white text-brand-800 shadow-sm";
+                btnCashier.className = "px-2.5 py-1 rounded-md font-medium text-brand-200 hover:text-white transition-all";
+                document.getElementById('btn-add-product').classList.remove('hidden');
+            }
+            renderProductsTable();
+            renderInventoryTable();
+        }
+
+        function filterCatalog(category, evt) {
+            currentCategoryFilter = category;
+            document.querySelectorAll('.cat-btn').forEach(btn => {
+                btn.className = "cat-btn bg-slate-100 text-slate-600 hover:bg-slate-200 px-3 py-1 rounded-full whitespace-nowrap font-medium";
+            });
+            if (evt && evt.target) {
+                evt.target.className = "cat-btn active bg-slate-800 text-white px-3 py-1 rounded-full whitespace-nowrap font-medium";
+            }
+            renderProductGrid();
+        }
+
+        function renderProductGrid() {
+            const grid = document.getElementById('product-grid');
+            grid.innerHTML = '';
+
+            const filtered = currentCategoryFilter === 'all' 
+                ? products 
+                : products.filter(p => p.category === currentCategoryFilter);
+
+            filtered.forEach(prod => {
+                const isOut = prod.stock <= 0;
+                const isLow = !isOut && prod.stock <= prod.lowStock;
+
+                const card = document.createElement('div');
+                card.onclick = () => addToCart(prod.barcode);
+                card.className = `${isOut ? 'bg-slate-100 border-slate-200 opacity-60 cursor-not-allowed' : 'bg-slate-50 hover:bg-brand-50/50 border-slate-200 hover:border-brand-300 cursor-pointer active:scale-95'} border p-2.5 rounded-lg transition-all flex flex-col justify-between select-none`;
+                card.innerHTML = `
+                    <div>
+                        <div class="flex justify-between items-center">
+                            <div class="text-[10px] text-slate-400 font-mono">#${prod.barcode}</div>
+                            <span class="text-[9px] font-bold px-1.5 py-0.5 rounded ${isOut ? 'bg-rose-100 text-rose-700' : isLow ? 'bg-amber-100 text-amber-700' : 'bg-slate-200 text-slate-600'}">
+                                ${isOut ? 'OUT' : `${prod.stock} left`}
+                            </span>
+                        </div>
+                        <h4 class="font-semibold text-slate-800 text-xs line-clamp-2 leading-snug mt-1">${prod.name}</h4>
+                    </div>
+                    <div class="mt-2 flex justify-between items-center">
+                        <span class="text-xs font-bold font-mono text-brand-700">₱${prod.price.toFixed(2)}</span>
+                        <span class="${isOut ? 'bg-slate-200 text-slate-500' : 'bg-brand-100 text-brand-800'} text-[10px] px-1.5 py-0.5 rounded font-medium">
+                            ${isOut ? 'No Stock' : '+ Add'}
+                        </span>
+                    </div>
+                `;
+                grid.appendChild(card);
+            });
+        }
+
+        function addToCart(barcode) {
+            const product = products.find(p => p.barcode === barcode);
+            if (!product) return;
+
+            if (product.stock <= 0) {
+                alert(`"${product.name}" is out of stock!`);
+                return;
+            }
+
+            const existingItem = cart.find(item => item.barcode === barcode);
+            if (existingItem) {
+                if (existingItem.qty + 1 > product.stock) {
+                    alert(`Only ${product.stock} left in stock for "${product.name}".`);
+                    return;
+                }
+                existingItem.qty += 1;
+                existingItem.subtotal = existingItem.qty * existingItem.price;
+            } else {
+                cart.push({
+                    barcode: product.barcode,
+                    name: product.name,
+                    price: product.price,
+                    qty: 1,
+                    subtotal: product.price
+                });
+            }
+            renderCart();
+        }
+
+        function updateQty(barcode, change) {
+            const item = cart.find(i => i.barcode === barcode);
+            const product = products.find(p => p.barcode === barcode);
+            if (!item || !product) return;
+
+            if (change > 0 && item.qty + change > product.stock) {
+                alert(`Only ${product.stock} left in stock for "${product.name}".`);
+                return;
+            }
+
+            item.qty += change;
+            if (item.qty <= 0) {
+                cart = cart.filter(i => i.barcode !== barcode);
+            } else {
+                item.subtotal = item.qty * item.price;
+            }
+            renderCart();
+        }
+
+        function renderCart() {
+            const container = document.getElementById('cart-items-container');
+            const emptyMsg = document.getElementById('empty-cart-msg');
+            const cartBadge = document.getElementById('cart-count-badge');
+
+            if (cart.length === 0) {
+                container.innerHTML = '';
+                container.appendChild(emptyMsg);
+                cartBadge.innerText = '0 items';
+                document.getElementById('cart-subtotal').innerText = '₱0.00';
+                document.getElementById('cart-total').innerText = '₱0.00';
+                calculateChange();
+                return;
+            }
+
+            container.innerHTML = '';
+            let total = 0;
+            let totalItemsCount = 0;
+
+            cart.forEach(item => {
+                total += item.subtotal;
+                totalItemsCount += item.qty;
+
+                const row = document.createElement('div');
+                row.className = "py-2 flex items-center justify-between gap-2 text-xs";
+                row.innerHTML = `
+                    <div class="flex-1 min-w-0">
+                        <div class="font-semibold text-slate-800 truncate">${item.name}</div>
+                        <div class="text-[10px] text-slate-400 font-mono">₱${item.price.toFixed(2)} each</div>
+                    </div>
+
+                    <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-md border border-slate-200">
+                        <button onclick="updateQty('${item.barcode}', -1)" class="w-5 h-5 flex items-center justify-center bg-white rounded text-slate-700 hover:bg-slate-200 font-bold">-</button>
+                        <span class="font-mono font-bold px-1 text-xs">${item.qty}</span>
+                        <button onclick="updateQty('${item.barcode}', 1)" class="w-5 h-5 flex items-center justify-center bg-white rounded text-slate-700 hover:bg-slate-200 font-bold">+</button>
+                    </div>
+
+                    <div class="font-mono font-bold text-slate-800 text-right w-16">
+                        ₱${item.subtotal.toFixed(2)}
+                    </div>
+                `;
+                container.appendChild(row);
+            });
+
+            cartBadge.innerText = `${totalItemsCount} items`;
+            document.getElementById('cart-subtotal').innerText = `₱${total.toFixed(2)}`;
+            document.getElementById('cart-total').innerText = `₱${total.toFixed(2)}`;
+
+            calculateChange();
+        }
+
+        function setTendered(amount) {
+            document.getElementById('tendered-input').value = amount;
+            calculateChange();
+        }
+
+        function calculateChange() {
+            const total = cart.reduce((sum, item) => sum + item.subtotal, 0);
+            const tenderedInput = parseFloat(document.getElementById('tendered-input').value) || 0;
+            const changeDisplay = document.getElementById('change-display');
+            const checkoutBtn = document.getElementById('checkout-btn');
+
+            const change = tenderedInput - total;
+
+            if (cart.length > 0 && tenderedInput >= total) {
+                changeDisplay.innerText = `₱${change.toFixed(2)}`;
+                changeDisplay.className = "font-mono font-bold text-lg text-emerald-700";
+                checkoutBtn.disabled = false;
+            } else {
+                changeDisplay.innerText = "₱0.00";
+                changeDisplay.className = "font-mono font-bold text-lg text-slate-400";
+                checkoutBtn.disabled = true;
+            }
+        }
+
+        function completeTransaction() {
+            const total = cart.reduce((sum, item) => sum + item.subtotal, 0);
+            const tendered = parseFloat(document.getElementById('tendered-input').value) || 0;
+            const change = tendered - total;
+
+            if (tendered < total) return;
+
+            // Deduct sold quantities from inventory
+            cart.forEach(cartItem => {
+                const prod = products.find(p => p.barcode === cartItem.barcode);
+                if (prod) {
+                    prod.stock = Math.max(0, prod.stock - cartItem.qty);
+                }
+            });
+
+            vaultBalance += total;
+            totalSalesToday += total;
+            transactionCount += 1;
+
+            const receiptId = 'OR-' + Math.floor(100000 + Math.random() * 900000);
+            const timestamp = new Date().toLocaleString('en-PH');
+
+            const record = {
+                time: timestamp,
+                receiptId: receiptId,
+                total: total,
+                tendered: tendered,
+                change: change,
+                vaultAfter: vaultBalance
+            };
+            auditHistory.unshift(record);
+
+            saveState();
+            updateVaultUI();
+            renderAuditTrail();
+            renderProductGrid();
+            renderProductsTable();
+            renderInventoryTable();
+
+            showReceiptModal(record, cart);
+
+            cart = [];
+            document.getElementById('tendered-input').value = '';
+            renderCart();
+        }
+
+        function showReceiptModal(record, items) {
+            document.getElementById('receipt-date').innerText = record.time;
+            document.getElementById('receipt-total').innerText = `₱${record.total.toFixed(2)}`;
+            document.getElementById('receipt-tendered').innerText = `₱${record.tendered.toFixed(2)}`;
+            document.getElementById('receipt-change').innerText = `₱${record.change.toFixed(2)}`;
+
+            const itemsContainer = document.getElementById('receipt-items-list');
+            itemsContainer.innerHTML = '';
+
+            items.forEach(item => {
+                const row = document.createElement('div');
+                row.className = "flex justify-between text-[11px]";
+                row.innerHTML = `
+                    <span>${item.qty}x ${item.name}</span>
+                    <span class="font-mono">₱${item.subtotal.toFixed(2)}</span>
+                `;
+                itemsContainer.appendChild(row);
+            });
+
+            document.getElementById('receipt-modal').classList.remove('hidden');
+        }
+
+        function closeReceiptModal() {
+            document.getElementById('receipt-modal').classList.add('hidden');
+        }
+
+        function updateVaultUI() {
+            document.getElementById('nav-vault-display').innerText = `₱${vaultBalance.toFixed(2)}`;
+            document.getElementById('vault-card-balance').innerText = `₱${vaultBalance.toFixed(2)}`;
+            document.getElementById('vault-card-sales').innerText = `₱${totalSalesToday.toFixed(2)}`;
+            document.getElementById('vault-card-count').innerText = `${transactionCount} transactions completed`;
+        }
+
+        function adjustVaultFloat() {
+            const input = document.getElementById('vault-adjust-input');
+            const val = parseFloat(input.value);
+            if (isNaN(val)) return;
+
+            vaultBalance = val;
+            input.value = '';
+            saveState();
+            updateVaultUI();
+
+            auditHistory.unshift({
+                time: new Date().toLocaleString('en-PH'),
+                receiptId: 'MANUAL FLOAT SET',
+                total: 0,
+                tendered: 0,
+                change: 0,
+                vaultAfter: vaultBalance
+            });
+            renderAuditTrail();
+        }
+
+        function renderAuditTrail() {
+            const body = document.getElementById('vault-history-body');
+            body.innerHTML = '';
+
+            auditHistory.forEach(h => {
+                const row = document.createElement('tr');
+                row.className = "hover:bg-slate-50";
+                row.innerHTML = `
+                    <td class="p-2 text-slate-500">${h.time}</td>
+                    <td class="p-2 font-bold text-slate-700">${h.receiptId}</td>
+                    <td class="p-2 text-right">₱${h.total.toFixed(2)}</td>
+                    <td class="p-2 text-right text-slate-500">₱${h.tendered.toFixed(2)}</td>
+                    <td class="p-2 text-right text-slate-500">₱${h.change.toFixed(2)}</td>
+                    <td class="p-2 text-right font-bold text-emerald-700">₱${h.vaultAfter.toFixed(2)}</td>
+                `;
+                body.appendChild(row);
+            });
+        }
+
+        // Inventory Functions
+        function filterInventory(mode, evt) {
+            currentInvFilter = mode;
+            document.querySelectorAll('.inv-filter-btn').forEach(btn => {
+                btn.className = "inv-filter-btn bg-slate-100 text-slate-600 hover:bg-slate-200 px-2.5 py-1 rounded-full font-medium";
+            });
+            if (evt && evt.target) {
+                evt.target.className = "inv-filter-btn bg-slate-800 text-white px-2.5 py-1 rounded-full font-medium";
+            }
+            renderInventoryTable();
+        }
+
+        function renderInventoryTable() {
+            const totalUnits = products.reduce((sum, p) => sum + p.stock, 0);
+            const lowStockCount = products.filter(p => p.stock <= p.lowStock).length;
+            const totalValue = products.reduce((sum, p) => sum + (p.stock * p.price), 0);
+
+            document.getElementById('inv-total-skus').innerText = products.length;
+            document.getElementById('inv-total-units').innerText = totalUnits;
+            document.getElementById('inv-low-stock').innerText = lowStockCount;
+            document.getElementById('inv-total-value').innerText = `₱${totalValue.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+            const badge = document.getElementById('nav-low-stock-badge');
+            if (lowStockCount > 0) {
+                badge.innerText = lowStockCount;
+                badge.classList.remove('hidden');
+            } else {
+                badge.classList.add('hidden');
+            }
+
+            const body = document.getElementById('inventory-table-body');
+            body.innerHTML = '';
+
+            let filtered = products;
+            if (currentInvFilter === 'low') filtered = products.filter(p => p.stock > 0 && p.stock <= p.lowStock);
+            if (currentInvFilter === 'out') filtered = products.filter(p => p.stock <= 0);
+
+            filtered.forEach(p => {
+                const isOut = p.stock <= 0;
+                const isLow = !isOut && p.stock <= p.lowStock;
+                const stockValue = p.stock * p.price;
+
+                const statusBadge = isOut
+                    ? `<span class="bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full text-[10px] font-bold">Out of Stock</span>`
+                    : isLow
+                    ? `<span class="bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full text-[10px] font-bold">Low Stock</span>`
+                    : `<span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full text-[10px] font-bold">In Stock</span>`;
+
+                const row = document.createElement('tr');
+                row.className = "hover:bg-slate-50";
+                row.innerHTML = `
+                    <td class="p-3 text-slate-500">${p.barcode}</td>
+                    <td class="p-3 font-semibold text-slate-800">${p.name}</td>
+                    <td class="p-3 text-center">${statusBadge}</td>
+                    <td class="p-3 text-right font-bold ${isOut ? 'text-rose-600' : isLow ? 'text-amber-600' : 'text-slate-800'}">${p.stock}</td>
+                    <td class="p-3 text-right text-slate-600">₱${stockValue.toFixed(2)}</td>
+                    <td class="p-3 text-center">
+                        ${currentRole === 'manager' ? `
+                            <div class="inline-flex items-center gap-1">
+                                <button onclick="adjustStock('${p.barcode}', 10)" class="px-2 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded font-semibold">+10</button>
+                                <button onclick="setStockPrompt('${p.barcode}')" class="px-2 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded font-semibold">Set</button>
+                            </div>
+                        ` : `
+                            <span class="text-slate-400 italic text-[10px]">Manager Only</span>
+                        `}
+                    </td>
+                `;
+                body.appendChild(row);
+            });
+        }
+
+        function adjustStock(barcode, amount) {
+            const prod = products.find(p => p.barcode === barcode);
+            if (!prod) return;
+            prod.stock = Math.max(0, prod.stock + amount);
+            saveState();
+            renderInventoryTable();
+            renderProductsTable();
+            renderProductGrid();
+        }
+
+        function setStockPrompt(barcode) {
+            const prod = products.find(p => p.barcode === barcode);
+            if (!prod) return;
+            const input = prompt(`Set exact stock count for "${prod.name}" (Current: ${prod.stock}):`, prod.stock);
+            if (input !== null && !isNaN(parseInt(input))) {
+                prod.stock = Math.max(0, parseInt(input));
+                saveState();
+                renderInventoryTable();
+                renderProductsTable();
+                renderProductGrid();
+            }
+        }
+
+        function renderProductsTable() {
+            const body = document.getElementById('products-table-body');
+            body.innerHTML = '';
+
+            products.forEach(p => {
+                const isOut = p.stock <= 0;
+                const row = document.createElement('tr');
+                row.className = "hover:bg-slate-50";
+                row.innerHTML = `
+                    <td class="p-3 text-slate-500">${p.barcode}</td>
+                    <td class="p-3 font-semibold text-slate-800">${p.name}</td>
+                    <td class="p-3"><span class="bg-slate-100 text-slate-600 px-2 py-0.5 rounded text-[10px]">${p.category}</span></td>
+                    <td class="p-3 text-right font-bold ${isOut ? 'text-rose-600' : 'text-slate-700'}">${p.stock}</td>
+                    <td class="p-3 text-right font-bold text-brand-700">₱${p.price.toFixed(2)}</td>
+                    <td class="p-3 text-center">
+                        ${currentRole === 'manager' ? `
+                            <button onclick="editPrice('${p.barcode}')" class="text-blue-600 hover:text-blue-800 font-semibold px-2 py-1 bg-blue-50 rounded">Edit Price</button>
+                        ` : `
+                            <span class="text-slate-400 italic text-[10px]">Manager Only</span>
+                        `}
+                    </td>
+                `;
+                body.appendChild(row);
+            });
+        }
+
+        function editPrice(barcode) {
+            const prod = products.find(p => p.barcode === barcode);
+            if (!prod) return;
+
+            const newPrice = prompt(`Enter new price for "${prod.name}" (Current: ₱${prod.price.toFixed(2)}):`, prod.price);
+            if (newPrice !== null && !isNaN(parseFloat(newPrice))) {
+                prod.price = parseFloat(newPrice);
+                saveState();
+                renderProductsTable();
+                renderProductGrid();
+                renderInventoryTable();
+            }
+        }
+
+        function openProductModal() {
+            document.getElementById('form-barcode').value = '';
+            document.getElementById('form-name').value = '';
+            document.getElementById('form-price').value = '';
+            document.getElementById('form-stock').value = '20';
+            document.getElementById('form-low-stock').value = '5';
+            document.getElementById('product-modal').classList.remove('hidden');
+        }
+
+        function closeProductModal() {
+            document.getElementById('product-modal').classList.add('hidden');
+        }
+
+        function saveProductForm(e) {
+            e.preventDefault();
+            const barcode = document.getElementById('form-barcode').value.trim();
+            const name = document.getElementById('form-name').value.trim();
+            const category = document.getElementById('form-category').value;
+            const price = parseFloat(document.getElementById('form-price').value);
+            const stock = parseInt(document.getElementById('form-stock').value) || 0;
+            const lowStock = parseInt(document.getElementById('form-low-stock').value) || 5;
+
+            const existing = products.find(p => p.barcode === barcode);
+            if (existing) {
+                existing.name = name;
+                existing.category = category;
+                existing.price = price;
+                existing.stock = stock;
+                existing.lowStock = lowStock;
+            } else {
+                products.push({ barcode, name, category, price, stock, lowStock });
+            }
+
+            saveState();
+            renderProductsTable();
+            renderProductGrid();
+            renderInventoryTable();
+            closeProductModal();
+        }
+    </script>
+</body>
+</html>
